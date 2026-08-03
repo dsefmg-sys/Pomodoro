@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pomodoro PWA</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#4A90E2">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --primary: #f43f5e; /* Foco (Vermelho) */
+      --text: #f8fafc;
+      --text-dim: #94a3b8;
+    }
+
+    body[data-mode="shortBreak"] { --primary: #10b981; } /* Pausa Curta (Verde) */
+    body[data-mode="longBreak"] { --primary: #3b82f6; }  /* Pausa Longa (Azul) */
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      transition: background-color 0.4s;
+    }
+
+    .container {
+      background: var(--card-bg);
+      padding: 30px;
+      border-radius: 24px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+      width: 100%;
+      max-width: 400px;
+      text-align: center;
+    }
+
+    .modes {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin-bottom: 25px;
+      background: rgba(0,0,0,0.2);
+      padding: 6px;
+      border-radius: 12px;
+    }
+
+    .mode-btn {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      padding: 8px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: 0.2s;
+      flex: 1;
+    }
+
+    .mode-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .timer-display {
+      font-size: 5rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      margin: 20px 0;
+      color: var(--text);
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-size: 1.1rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+      flex: 1;
+    }
+
+    .btn:active { transform: scale(0.96); }
+    .btn-secondary { background: #334155; color: var(--text); }
+
+    .stats {
+      color: var(--text-dim);
+      font-size: 0.9rem;
+      margin-top: 15px;
+    }
+
+    /* Modal de Configurações */
+    .settings-btn {
+      background: none;
+      border: none;
+      color: var(--text-dim);
+      font-size: 1.5rem;
+      cursor: pointer;
+      margin-top: 15px;
+    }
+
+    dialog {
+      background: var(--card-bg);
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 20px;
+      margin: auto;
+      max-width: 350px;
+      width: 90%;
+    }
+
+    dialog::backdrop { background: rgba(0,0,0,0.6); }
+
+    .setting-group {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 15px 0;
+    }
+
+    .setting-group input {
+      width: 60px;
+      padding: 6px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: var(--text);
+      text-align: center;
+    }
+  </style>
+</head>
+<body data-mode="work">
+
+  <div class="container">
+    <div class="modes">
+      <button class="mode-btn active" onclick="setMode('work')">Foco</button>
+      <button class="mode-btn" onclick="setMode('shortBreak')">P. Curta</button>
+      <button class="mode-btn" onclick="setMode('longBreak')">P. Longa</button>
+    </div>
+
+    <div class="timer-display" id="timer">25:00</div>
+
+    <div class="controls">
+      <button class="btn" id="startBtn" onclick="toggleTimer()">INICIAR</button>
+      <button class="btn btn-secondary" onclick="resetTimer()">↻</button>
+    </div>
+
+    <div class="stats" id="cyclesDisplay">Ciclo: #1</div>
+    <button class="settings-btn" onclick="openSettings()">⚙️</button>
+  </div>
+
+  <!-- Modal de Configurações -->
+  <dialog id="settingsModal">
+    <h3>Configurações (minutos)</h3>
+    <div class="setting-group">
+      <label>Foco:</label>
+      <input type="number" id="inputWork" min="1" max="90">
+    </div>
+    <div class="setting-group">
+      <label>Pausa Curta:</label>
+      <input type="number" id="inputShort" min="1" max="30">
+    </div>
+    <div class="setting-group">
+      <label>Pausa Longa:</label>
+      <input type="number" id="inputLong" min="1" max="60">
+    </div>
+    <div class="setting-group">
+      <label>Ciclos p/ Pausa Longa:</label>
+      <input type="number" id="inputCycles" min="1" max="10">
+    </div>
+    <button class="btn" style="width: 100%; margin-top: 10px;" onclick="saveSettings()">Salvar</button>
+  </dialog>
+
+  <script>
+    // Configurações Padrão
+    let config = {
+      work: 25,
+      shortBreak: 5,
+      longBreak: 15,
+      cyclesBeforeLong: 4
+    };
+
+    let currentMode = 'work'; // 'work', 'shortBreak', 'longBreak'
+    let timeLeft = config.work * 60;
+    let timerId = null;
+    let isRunning = false;
+    let completedCycles = 0;
+    let targetTime = null;
+
+    // Elementos DOM
+    const timerDisplay = document.getElementById('timer');
+    const startBtn = document.getElementById('startBtn');
+    const cyclesDisplay = document.getElementById('cyclesDisplay');
+    const modal = document.getElementById('settingsModal');
+
+    // Carregar configurações salvas
+    function loadSettings() {
+      const saved = localStorage.getItem('pomodoro_config');
+      if (saved) config = JSON.parse(saved);
+      
+      document.getElementById('inputWork').value = config.work;
+      document.getElementById('inputShort').value = config.shortBreak;
+      document.getElementById('inputLong').value = config.longBreak;
+      document.getElementById('inputCycles').value = config.cyclesBeforeLong;
+    }
+
+    function updateDisplay() {
+      const mins = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+      const secs = (timeLeft % 60).toString().padStart(2, '0');
+      const timeStr = `${mins}:${secs}`;
+      
+      timerDisplay.textContent = timeStr;
+      document.title = `${timeStr} - Pomodoro`;
+    }
+
+    function setMode(mode) {
+      pauseTimer();
+      currentMode = mode;
+      document.body.setAttribute('data-mode', mode);
+      
+      document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('active'));
+      if(mode === 'work') document.querySelectorAll('.mode-btn')[0].classList.add('active');
+      if(mode === 'shortBreak') document.querySelectorAll('.mode-btn')[1].classList.add('active');
+      if(mode === 'longBreak') document.querySelectorAll('.mode-btn')[2].classList.add('active');
+
+      timeLeft = config[mode] * 60;
+      updateDisplay();
+    }
+
+    function toggleTimer() {
+      if (isRunning) {
+        pauseTimer();
+      } else {
+        startTimer();
+      }
+    }
+
+    function startTimer() {
+      // Pedir permissão de Notificação na primeira execução
+      if (Notification.permission === 'default') {
+        Notification.requestPermission();
+      }
+
+      isRunning = true;
+      startBtn.textContent = 'PAUSAR';
+      targetTime = Date.now() + timeLeft * 1000;
+
+      timerId = setInterval(() => {
+        const now = Date.now();
+        timeLeft = Math.max(0, Math.round((targetTime - now) / 1000));
+        updateDisplay();
+
+        if (timeLeft <= 0) {
+          handleTimerComplete();
+        }
+      }, 200);
+    }
+
+    function pauseTimer() {
+      isRunning = false;
+      startBtn.textContent = 'INICIAR';
+      clearInterval(timerId);
+    }
+
+    function resetTimer() {
+      pauseTimer();
+      timeLeft = config[currentMode] * 60;
+      updateDisplay();
+    }
+
+    function handleTimerComplete() {
+      pauseTimer();
+      playAlarmSound();
+
+      if (currentMode === 'work') {
+        completedCycles++;
+        if (completedCycles % config.cyclesBeforeLong === 0) {
+          notifyUser("Hora de relaxar!", "Você concluiu um grande ciclo. Faça uma pausa longa.");
+          setMode('longBreak');
+        } else {
+          notifyUser("Bom trabalho!", "Hora de uma pausa curta.");
+          setMode('shortBreak');
+        }
+      } else {
+        notifyUser("De volta ao trabalho!", "Sua pausa terminou. Vamos focar?");
+        setMode('work');
+      }
+
+      cyclesDisplay.textContent = `Ciclos concluídos: ${completedCycles}`;
+    }
+
+    // Alerta Sonoro usando Web Audio API (Zero arquivos externos)
+    function playAlarmSound() {
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        // Toca 3 beeps suaves
+        [0, 0.3, 0.6].forEach(delay => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(587.33, audioCtx.currentTime + delay); // Nota D5
+          osc.frequency.setValueAtTime(880, audioCtx.currentTime + delay + 0.1); // Nota A5
+
+          gain.gain.setValueAtTime(0.1, audioCtx.currentTime + delay);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + 0.25);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+
+          osc.start(audioCtx.currentTime + delay);
+          osc.stop(audioCtx.currentTime + delay + 0.25);
+        });
+      } catch (e) {
+        console.log('Erro ao tocar áudio', e);
+      }
+    }
+
+    function notifyUser(title, body) {
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body, icon: 'icon-192.png' });
+      }
+    }
+
+    // Modal de Configurações
+    function openSettings() {
+      pauseTimer();
+      modal.showModal();
+    }
+
+    function saveSettings() {
+      config.work = parseInt(document.getElementById('inputWork').value) || 25;
+      config.shortBreak = parseInt(document.getElementById('inputShort').value) || 5;
+      config.longBreak = parseInt(document.getElementById('inputLong').value) || 15;
+      config.cyclesBeforeLong = parseInt(document.getElementById('inputCycles').value) || 4;
+
+      localStorage.setItem('pomodoro_config', JSON.stringify(config));
+      modal.close();
+      setMode(currentMode);
+    }
+
+    // Registrar Service Worker para PWA
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js');
+    }
+
+    // Inicialização
+    loadSettings();
+    setMode('work');
+  </script>
+</body>
+</html>
